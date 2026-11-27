@@ -13,10 +13,22 @@ import type {
 import { calculatePriceBreakdown } from '../utils/pricing';
 
 // Simulate network latency - varies to mimic real conditions
-const randomDelay = (min: number, max: number): Promise<void> => {
-  const delay = Math.floor(Math.random() * (max - min + 1)) + min;
-  return new Promise((resolve) => setTimeout(resolve, delay));
-};
+const randomDelay = (min: number, max: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(signal.reason);
+    }
+
+    const id = setTimeout(resolve, Math.floor(Math.random() * (max - min + 1)) + min);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(id);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
 
 // Track request IDs for debugging (and to create the race condition bug)
 let requestCounter = 0;
@@ -28,12 +40,13 @@ let requestCounter = 0;
 export async function calculatePrice(
   config: Configuration,
   product: Product,
+  signal?: AbortSignal,
 ): Promise<PriceResponse> {
   const requestId = ++requestCounter;
 
   // Simulate variable network latency (this is intentional for the race condition bug)
   // Sometimes fast, sometimes slow - creates out-of-order responses
-  await randomDelay(150, 800);
+  await randomDelay(150, 800, signal);
 
   const breakdown = calculatePriceBreakdown(config, product);
 

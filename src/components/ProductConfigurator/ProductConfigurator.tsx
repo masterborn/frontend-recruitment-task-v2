@@ -156,7 +156,9 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // Derived State
   // -------------------------------------------------------------------------
 
-  const currentConfig: Configuration = useMemo(
+  // Price-relevant part of the configuration. Kept separate from the draft name so
+  // typing a name doesn't trigger a new price request.
+  const pricingConfig: Configuration = useMemo(
     () => ({
       id: configId,
       productId: product.id,
@@ -165,9 +167,13 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       quantity,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      name: draftName || undefined,
     }),
-    [configId, product.id, selections, selectedAddOns, quantity, draftName],
+    [configId, product.id, selections, selectedAddOns, quantity],
+  );
+
+  const currentConfig: Configuration = useMemo(
+    () => ({ ...pricingConfig, name: draftName || undefined }),
+    [pricingConfig, draftName],
   );
 
   const {
@@ -175,7 +181,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     formattedTotal,
     isLoading: isPriceLoading,
     error: priceError,
-  } = usePriceCalculation(currentConfig, product);
+  } = usePriceCalculation(pricingConfig, product);
 
   const appliedDiscount = getAppliedDiscountPercentage(quantity);
   const nextTier = getNextDiscountTier(quantity);
@@ -396,10 +402,11 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   }, [validation, price, currentConfig, onAddToCart]);
 
   const handleQuickAdd = useCallback(() => {
-    if (price && onAddToCart) {
+    // While a new price is loading, `price` still belongs to the previous configuration.
+    if (price && !isPriceLoading && onAddToCart) {
       onAddToCart(currentConfig, price);
     }
-  }, [price, currentConfig, onAddToCart]);
+  }, [price, isPriceLoading, currentConfig, onAddToCart]);
 
   const handleCopyShareUrl = useCallback(() => {
     navigator.clipboard
@@ -888,7 +895,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
               <button
                 className="quick-add-btn"
                 onClick={handleQuickAdd}
-                disabled={readOnly || !validation?.valid}
+                disabled={readOnly || !validation?.valid || isPriceLoading}
               >
                 ⚡ Quick Add to Cart
               </button>

@@ -115,8 +115,8 @@ If you had more time, what would you improve?
 
 Questions you would ask in a real scenario:
 
-1. [Question 1]
-2. [Question 2]
+1. **Product / UX — does the "Include Premium Packaging" toggle make sense?** It has no price and its only effect is unlocking the Gift Wrap add-on, so for the shopper it's an extra step that changes nothing. I'd drop the dependency and keep Gift Wrap always available. If packaging is meant to cost something ("Premium" suggests so), the missing price is a data bug instead. Related: the disabled add-on shows the raw option id ("Requires include_packaging") instead of a readable name.
+2. **UX — how should add-ons appear in the "Your Configuration" summary?** Today they're listed as prices ("$199.99 + $49.99 + …"), which is unusual and duplicates the price breakdown right above. Every other summary row shows labels, so I'd list add-on names ("Extended Warranty, Express Shipping") and keep prices in the breakdown. A single add-on total would also work.
 
 ---
 

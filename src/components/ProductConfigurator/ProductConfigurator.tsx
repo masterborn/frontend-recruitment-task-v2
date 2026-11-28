@@ -156,6 +156,23 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // Derived State
   // -------------------------------------------------------------------------
 
+  const addOnsById = useMemo(
+    () => new Map(product.addOns.map((addOn) => [addOn.id, addOn])),
+    [product.addOns],
+  );
+
+  // Look up in all add-ons, not only available ones: drafts and share links can
+  // restore an add-on whose dependency is no longer met.
+  const addOnsPrice = useMemo(
+    () =>
+      selectedAddOns
+        .map((id) => addOnsById.get(id))
+        .filter((addOn): addOn is AddOn => Boolean(addOn))
+        .map((addOn) => formatPrice(addOn.price, product.currency))
+        .join(' + '),
+    [selectedAddOns, addOnsById, product.currency],
+  );
+
   // Price-relevant part of the configuration. Kept separate from the draft name so
   // typing a name doesn't trigger a new price request.
   const pricingConfig: Configuration = useMemo(
@@ -185,16 +202,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
 
   const appliedDiscount = getAppliedDiscountPercentage(quantity);
   const nextTier = getNextDiscountTier(quantity);
-
-  const availableAddOns = useMemo(() => {
-    const map = new Map<string, AddOn>();
-    for (const addOn of product.addOns) {
-      if (isAddOnAvailable(addOn, selections)) {
-        map.set(addOn.id, addOn);
-      }
-    }
-    return map;
-  }, [product.addOns, selections]);
 
   // -------------------------------------------------------------------------
   // Effects
@@ -300,24 +307,23 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
         [optionId]: value,
       }));
 
-      const option = product.options.find((o) => o.id === optionId);
       // Clean up any dependent add-ons whose requirement is no longer met.
-      // Toggles are handled in handleAddOnToggle, so we only need to do this for select options.
-      if (option && option.type === 'select') {
-        const dependentAddOns = product.addOns.filter((a) => a.dependsOn?.optionId === optionId);
+      const invalidAddons = new Set(
+        product.addOns
+          .filter(
+            (addOn) =>
+              addOn.dependsOn?.optionId === optionId && addOn.dependsOn.requiredValue !== value,
+          )
+          .map((addOn) => addOn.id),
+      );
 
-        for (const addOn of dependentAddOns) {
-          if (addOn.dependsOn && value !== addOn.dependsOn.requiredValue) {
-            const index = selectedAddOns.indexOf(addOn.id);
-            if (index > -1) {
-              selectedAddOns.splice(index, 1);
-              setSelectedAddOns(selectedAddOns);
-            }
-          }
-        }
+      if (!invalidAddons.size) {
+        return;
       }
+
+      setSelectedAddOns((prev) => prev.filter((addOnId) => !invalidAddons.has(addOnId)));
     },
-    [product.options, product.addOns, selectedAddOns],
+    [product],
   );
 
   const handleAddOnToggle = useCallback(
@@ -937,14 +943,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
             {selectedAddOns.length > 0 && (
               <div className="config-summary-item">
                 <span>Add-ons ({selectedAddOns.length}):</span>
-                <span>
-                  {selectedAddOns
-                    .map((id) => {
-                      const addOn = availableAddOns.get(id)!;
-                      return formatPrice(addOn.price, product.currency);
-                    })
-                    .join(' + ')}
-                </span>
+                <span>{addOnsPrice}</span>
               </div>
             )}
           </div>

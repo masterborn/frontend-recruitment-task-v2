@@ -114,15 +114,6 @@ const formatTimestamp = (isoString: string): string => {
   return date.toLocaleString();
 };
 
-const calculateColorColumns = (
-  containerWidth: number,
-  swatchSize: number = 36,
-  gap: number = 8,
-): number => {
-  const columns = Math.floor((containerWidth + gap) / (swatchSize + gap));
-  return Math.max(1, columns);
-};
-
 // ============================================================================
 // Main Component
 // ============================================================================
@@ -173,8 +164,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
 
   const [error, setError] = useState<string | null>(null);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const colorPickerRef = useRef<HTMLDivElement>(null);
   const lastFocusedElement = useRef<HTMLElement | null>(null);
 
   // -------------------------------------------------------------------------
@@ -239,19 +228,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // -------------------------------------------------------------------------
   // Effects
   // -------------------------------------------------------------------------
-
-  useEffect(() => {
-    const handleResize = () => {
-      if (colorPickerRef.current) {
-        const width = colorPickerRef.current.offsetWidth;
-        const cols = calculateColorColumns(width);
-        colorPickerRef.current.style.setProperty('--color-columns', cols.toString());
-      }
-    };
-
-    window.addEventListener('resize', handleResize);
-    handleResize();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -508,12 +484,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
           {option.name}
           {option.required && <span className="required">*</span>}
         </label>
-        <div
-          className="color-picker"
-          ref={colorPickerRef}
-          role="radiogroup"
-          aria-label={option.name}
-        >
+        <div className="color-picker" role="radiogroup" aria-label={option.name}>
           {option.choices?.map((choice, index) => (
             <div
               key={index}
@@ -838,7 +809,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // -------------------------------------------------------------------------
 
   return (
-    <div className="configurator" ref={containerRef}>
+    <div className="configurator">
       <div className="configurator-header">
         <div>
           <h1 className="configurator-title">{product.name}</h1>

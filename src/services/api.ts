@@ -132,13 +132,16 @@ export async function generatePreview(
 ): Promise<PreviewResponse> {
   await randomDelay(100, 300);
 
-  // In a real implementation, this would composite images based on selections
-  // For now, just return the base product image with a cache-busting param
-  const timestamp = Date.now();
+  // In a real implementation this would composite images based on selections, with a
+  // URL that is stable per configuration so the browser can cache it. No cache-buster:
+  // a unique URL per call re-downloads and keeps a new image on every option change.
+  // Set the param through URL: the base image URL may already have a query string.
+  const imageUrl = new URL(product.imageUrl, window.location.href);
+  imageUrl.searchParams.set('config', config.id);
 
   return {
-    imageUrl: `${product.imageUrl}?config=${config.id}&t=${timestamp}`,
-    generatedAt: timestamp,
+    imageUrl: imageUrl.toString(),
+    generatedAt: Date.now(),
   };
 }
 

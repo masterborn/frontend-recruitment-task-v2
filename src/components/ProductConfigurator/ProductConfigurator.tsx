@@ -11,11 +11,6 @@
  * - Share URL generation
  *
  * Author: Marcus (no longer with company)
- * Last updated: 2 weeks ago
- *
- * Known issues:
- * - "Some timing stuff with prices, meant to fix" - Marcus
- * - "Resize handler might have a leak" - Marcus
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';

@@ -544,20 +544,20 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return (
       <div className="option-group" key={option.id}>
         <div className="toggle-control">
-          <div
+          {/* A <button> handles Enter/Space and focus natively; it previously had no
+              accessible name and ignored readOnly on keyboard input. */}
+          <button
+            type="button"
             className={`toggle-switch ${currentValue ? 'active' : ''}`}
-            onClick={() => !readOnly && handleOptionChange(option.id, !currentValue)}
+            onClick={() => handleOptionChange(option.id, !currentValue)}
             role="switch"
-            aria-checked={currentValue}
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleOptionChange(option.id, !currentValue);
-              }
-            }}
+            aria-checked={Boolean(currentValue)}
+            aria-labelledby={`option-${option.id}-label`}
+            disabled={readOnly}
           />
-          <span className="toggle-label">{option.name}</span>
+          <span className="toggle-label" id={`option-${option.id}-label`}>
+            {option.name}
+          </span>
         </div>
       </div>
     );
@@ -589,30 +589,39 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     const isSelected = selectedAddOns.includes(addOn.id);
     const isAvailable = isAddOnAvailable(addOn, selections);
 
+    const idPrefix = `addon-${addOn.id}`;
+
+    // The whole row is a <label>, so clicking anywhere toggles the checkbox natively
+    // and the checkbox gets an accessible name (it had none before).
     return (
-      <div
-        key={addOn.name}
+      <label
+        key={addOn.id}
         className={`addon-item ${isSelected ? 'selected' : ''} ${!isAvailable ? 'disabled' : ''}`}
-        onClick={() => !readOnly && isAvailable && handleAddOnToggle(addOn.id)}
       >
         <input
           type="checkbox"
           className="addon-checkbox"
           checked={isSelected}
-          onChange={() => {}}
+          onChange={() => handleAddOnToggle(addOn.id)}
           disabled={readOnly || !isAvailable}
+          aria-labelledby={`${idPrefix}-name ${idPrefix}-price`}
+          aria-describedby={`${idPrefix}-description`}
         />
         <div className="addon-info">
-          <div className="addon-name">{addOn.name}</div>
-          <div className="addon-description">
+          <div className="addon-name" id={`${idPrefix}-name`}>
+            {addOn.name}
+          </div>
+          <div className="addon-description" id={`${idPrefix}-description`}>
             {addOn.description}
             {!isAvailable && addOn.dependsOn && (
               <span style={{ color: '#e74c3c' }}> (Requires {addOn.dependsOn.optionId})</span>
             )}
           </div>
         </div>
-        <div className="addon-price">+{formatPrice(addOn.price, product.currency)}</div>
-      </div>
+        <div className="addon-price" id={`${idPrefix}-price`}>
+          +{formatPrice(addOn.price, product.currency)}
+        </div>
+      </label>
     );
   };
 
@@ -714,6 +723,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
           <input
             type="text"
             placeholder="Draft name (optional)"
+            aria-label="Draft name (optional)"
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
             style={{
@@ -756,6 +766,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
         <input
           type="text"
           className="share-url-input"
+          aria-label="Share link"
           value={shareUrl}
           readOnly
           onClick={(e) => (e.target as HTMLInputElement).select()}

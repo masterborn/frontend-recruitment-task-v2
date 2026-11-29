@@ -35,9 +35,9 @@ List any tickets where you couldn't proceed due to ambiguity:
 
 Our board labels aren't always right. List tickets where you disagreed with the label (e.g. a Low that's actually High, a High that's actually Low, a Medium that's actually Unclear) and explain why. If you didn't disagree with any, say so.
 
-| Ticket  | Label on board | Your read    | Why                                         |
-| ------- | -------------- | ------------ | ------------------------------------------- |
-| CFG-XXX | e.g. ⚪ Low    | e.g. 🟠 High | [What in the description changed your read] |
+| Ticket  | Label on board | Your read | Why                                                                                                                                                                                                                                                                                               |
+| ------- | -------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CFG-152 | ⚪ Low         | 🟠 High   | The description says TechStyle's MSA has accessibility compliance clauses and Legal flagged shipping without keyboard navigation as a likely breach; the label predates that. Item 4 of the audit (arrow keys in a custom dropdown) doesn't apply — the dropdowns are native `<select>` elements. |
 
 ### Tickets Where You Stopped to Ask Instead of Implementing
 
@@ -98,9 +98,10 @@ Brief description of any other modifications:
 
 List any issues you noticed but intentionally left:
 
-| Issue   | Why I Left It                                         |
-| ------- | ----------------------------------------------------- |
-| [Issue] | [Reason - out of scope, time, needs discussion, etc.] |
+| Issue                                                                                                                                | Why I Left It                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| The add-on dependency hint ("Requires …") is red text on a 50%-opacity row, likely below WCAG AA contrast, and shows a raw option id | Needs a design decision together with the Gift Wrap / packaging question (Questions for the Team #1) |
+| Keyboard behaviour of CFG-152 fixes was verified by markup checks, not in a screen reader                                            | No assistive tech available in this session; would test with VoiceOver/NVDA before the demo          |
 
 ### Potential Improvements for the Future
 

@@ -205,12 +205,20 @@ input:checked + .color-swatch::after {
 
 .toggle-switch {
   position: relative;
+  flex-shrink: 0;
   width: 48px;
   height: 26px;
+  padding: 0;
+  border: none;
   background: #ccc;
   border-radius: 13px;
   cursor: pointer;
   transition: background 0.3s;
+}
+
+.toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .toggle-switch.active {
@@ -625,10 +633,14 @@ input:checked + .color-swatch::after {
 }
 
 /* Accessibility - Focus styles */
-.btn:focus,
-.option-select:focus,
-.quantity-input:focus,
-.toggle-switch:focus {
+.btn:focus-visible,
+.option-select:focus-visible,
+.quantity-input:focus-visible,
+.quantity-btn:focus-visible,
+.toggle-switch:focus-visible,
+.addon-checkbox:focus-visible,
+.quick-add-btn:focus-visible,
+.modal-close:focus-visible {
   outline: 2px solid #3498db;
   outline-offset: 2px;
 }

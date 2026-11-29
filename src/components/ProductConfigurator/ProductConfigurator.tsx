@@ -456,26 +456,40 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   const renderColorOption = (option: ProductOption) => {
     const currentValue = selections[option.id] as string;
 
+    // Native radios give the APG radio-group behaviour for free: one Tab stop,
+    // arrow keys move the selection, and screen readers announce "n of m".
     return (
-      <div className="option-group" key={option.id}>
-        <label className="option-label">
+      <fieldset className="option-group option-fieldset" key={option.id}>
+        <legend className="option-label">
           {option.name}
           {option.required && <span className="required">*</span>}
-        </label>
-        <div className="color-picker" role="radiogroup" aria-label={option.name}>
-          {option.choices?.map((choice, index) => (
-            <div
-              key={index}
-              className={`color-swatch ${currentValue === choice.value ? 'selected' : ''}`}
-              style={{ backgroundColor: choice.colorHex }}
-              onClick={() => !readOnly && handleOptionChange(option.id, choice.value)}
-              title={choice.label}
-              role="radio"
-              aria-checked={currentValue === choice.value}
-            />
+        </legend>
+        <div className="color-picker">
+          {option.choices?.map((choice) => (
+            <label key={choice.id} className="color-swatch-label" title={choice.label}>
+              <input
+                type="radio"
+                className="visually-hidden"
+                name={`option-${option.id}`}
+                value={choice.value}
+                checked={currentValue === choice.value}
+                onChange={() => handleOptionChange(option.id, choice.value)}
+                disabled={readOnly || !choice.available}
+              />
+              <span
+                className="color-swatch"
+                style={{ backgroundColor: choice.colorHex }}
+                aria-hidden="true"
+              />
+              <span className="visually-hidden">
+                {choice.label}
+                {choice.priceModifier !== 0 &&
+                  ` (${choice.priceModifier > 0 ? '+' : ''}${formatPrice(choice.priceModifier, product.currency)})`}
+              </span>
+            </label>
           ))}
         </div>
-      </div>
+      </fieldset>
     );
   };
 

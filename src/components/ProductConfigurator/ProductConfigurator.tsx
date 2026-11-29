@@ -186,9 +186,9 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     [selectedAddOns, addOnsById, product.currency],
   );
 
-  // Price-relevant part of the configuration. Kept separate from the draft name so
-  // typing a name doesn't trigger a new price request.
-  const pricingConfig: Configuration = useMemo(
+  // The configuration without the draft name. Price, preview and validation depend on
+  // this, so typing a name doesn't re-run any of them.
+  const optionsConfig: Configuration = useMemo(
     () => ({
       id: configId,
       productId: product.id,
@@ -202,8 +202,8 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   );
 
   const currentConfig: Configuration = useMemo(
-    () => ({ ...pricingConfig, name: draftName || undefined }),
-    [pricingConfig, draftName],
+    () => ({ ...optionsConfig, name: draftName || undefined }),
+    [optionsConfig, draftName],
   );
 
   const shareUrl = useMemo(
@@ -219,7 +219,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     formattedTotal,
     isLoading: isPriceLoading,
     error: priceError,
-  } = usePriceCalculation(pricingConfig, product);
+  } = usePriceCalculation(optionsConfig, product);
 
   const appliedDiscount = getAppliedDiscountPercentage(quantity);
   const nextTier = getNextDiscountTier(quantity);
@@ -233,7 +233,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
 
     const validate = async () => {
       try {
-        const result = await validateConfiguration(currentConfig, product);
+        const result = await validateConfiguration(optionsConfig, product);
         if (!cancelled) {
           setValidation(result);
           setIsValid(true);
@@ -246,14 +246,14 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentConfig, product]);
+  }, [optionsConfig, product]);
 
   useEffect(() => {
     let cancelled = false;
 
     const updatePreview = async () => {
       try {
-        const preview = await generatePreview(currentConfig, product);
+        const preview = await generatePreview(optionsConfig, product);
         if (!cancelled) {
           setPreviewUrl(preview.imageUrl);
         }
@@ -267,7 +267,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentConfig, product]);
+  }, [optionsConfig, product]);
 
   useEffect(() => {
     if (onConfigurationChange) {

@@ -40,6 +40,7 @@ import {
   getAppliedDiscountPercentage,
   getNextDiscountTier,
 } from '../../utils/pricing';
+import { getErrorMessage } from '../../utils/errorMessages';
 import { Modal } from './Modal';
 import './styles.css';
 
@@ -797,9 +798,19 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       </div>
 
       {(error || priceError) && (
-        <div className="error-message">
-          <div>Something went wrong. Please try again.</div>
-          <div className="error-code">Error: {error || priceError}</div>
+        <div className="error-message" role="alert">
+          <p className="error-text">{getErrorMessage((error || priceError)!)}</p>
+          {/* Price errors clear themselves on the next price update; others need dismissing. */}
+          {error && (
+            <button
+              type="button"
+              className="error-dismiss"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
 

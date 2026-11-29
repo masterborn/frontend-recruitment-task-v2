@@ -571,6 +571,10 @@ input:checked + .color-swatch::after {
 
 /* Error Display */
 .error-message {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   padding: 12px 16px;
   background: #fdeaea;
   border: 1px solid #f5c6cb;
@@ -580,10 +584,19 @@ input:checked + .color-swatch::after {
   margin-bottom: 16px;
 }
 
-.error-code {
-  font-family: monospace;
-  font-size: 12px;
-  opacity: 0.7;
+.error-text {
+  margin: 0;
+}
+
+.error-dismiss {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 /* Validation Warnings */
@@ -640,7 +653,8 @@ input:checked + .color-swatch::after {
 .toggle-switch:focus-visible,
 .addon-checkbox:focus-visible,
 .quick-add-btn:focus-visible,
-.modal-close:focus-visible {
+.modal-close:focus-visible,
+.error-dismiss:focus-visible {
   outline: 2px solid #3498db;
   outline-offset: 2px;
 }

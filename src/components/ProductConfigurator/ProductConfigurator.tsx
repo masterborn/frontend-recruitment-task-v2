@@ -90,6 +90,20 @@ const isAddOnAvailable = (
   return dependencyValue === addOn.dependsOn.requiredValue;
 };
 
+/**
+ * Drops unknown add-ons and add-ons whose dependency isn't met. Drafts and share links
+ * are restored as-is and may predate a product catalog change.
+ */
+const sanitizeAddOns = (
+  addOnIds: string[],
+  product: Product,
+  selections: Record<string, string | number | boolean>,
+): string[] =>
+  addOnIds.filter((id) => {
+    const addOn = product.addOns.find((a) => a.id === id);
+    return addOn !== undefined && isAddOnAvailable(addOn, selections);
+  });
+
 const readSharedConfiguration = (): Partial<Configuration> | null => {
   const param = new URLSearchParams(window.location.search).get('config');
   return param ? decodeConfigurationFromUrl(param) : null;
@@ -136,8 +150,8 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     ...startingConfig?.selections,
   }));
 
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>(
-    () => startingConfig?.addOns ?? [],
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>(() =>
+    sanitizeAddOns(startingConfig?.addOns ?? [], product, selections),
   );
 
   const [quantity, setQuantity] = useState<number>(() => startingConfig?.quantity || 1);
@@ -369,20 +383,25 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     }
   }, [currentConfig, draftName]);
 
-  const handleLoadDraft = useCallback(async (draftId: string) => {
-    try {
-      const draft = await loadDraft(draftId);
-      if (draft) {
-        setSelections(draft.configuration.selections);
-        setSelectedAddOns(draft.configuration.addOns);
-        setQuantity(draft.configuration.quantity);
-        setShowDraftModal(false);
-        setIsDirty(false);
+  const handleLoadDraft = useCallback(
+    async (draftId: string) => {
+      try {
+        const draft = await loadDraft(draftId);
+        if (draft) {
+          setSelections(draft.configuration.selections);
+          setSelectedAddOns(
+            sanitizeAddOns(draft.configuration.addOns, product, draft.configuration.selections),
+          );
+          setQuantity(draft.configuration.quantity);
+          setShowDraftModal(false);
+          setIsDirty(false);
+        }
+      } catch {
+        setError(ERROR_CODES.UNKNOWN);
       }
-    } catch {
-      setError(ERROR_CODES.UNKNOWN);
-    }
-  }, []);
+    },
+    [product],
+  );
 
   const handleDeleteDraft = useCallback(async (draftId: string) => {
     try {

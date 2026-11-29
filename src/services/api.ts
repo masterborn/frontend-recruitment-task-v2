@@ -223,7 +223,9 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 /**
- * Encode configuration to URL-safe string
+ * Encode configuration as a value for the `config` query param.
+ * Percent-encoded JSON handles any Unicode (diacritics, emoji) — `btoa` throws on
+ * characters outside Latin-1, and its `+` output is read back as a space in a query string.
  */
 export function encodeConfigurationToUrl(config: Configuration): string {
   const data = JSON.stringify({
@@ -233,15 +235,24 @@ export function encodeConfigurationToUrl(config: Configuration): string {
     n: config.name,
   });
 
-  return btoa(data);
+  return encodeURIComponent(data);
 }
 
 /**
- * Decode configuration from URL string
+ * Parse a `config` query param value. Links created before the switch to JSON are
+ * base64; base64 never contains spaces, so any space is a `+` the query string mangled.
  */
-export function decodeConfigurationFromUrl(encoded: string): Partial<Configuration> | null {
+const parseSharePayload = (param: string) =>
+  JSON.parse(param.startsWith('{') ? param : atob(param.replaceAll(' ', '+')));
+
+/**
+ * Decode configuration from the `config` query param value, as returned by
+ * `URLSearchParams.get()` — already percent-decoded, so don't decode it again
+ * (a literal `%` in the name would throw).
+ */
+export function decodeConfigurationFromUrl(param: string): Partial<Configuration> | null {
   try {
-    const data = JSON.parse(atob(encoded));
+    const data = parseSharePayload(param);
     return {
       selections: data.s || {},
       addOns: data.a || [],

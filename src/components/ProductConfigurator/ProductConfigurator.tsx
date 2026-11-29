@@ -90,6 +90,11 @@ const isAddOnAvailable = (
   return dependencyValue === addOn.dependsOn.requiredValue;
 };
 
+const readSharedConfiguration = (): Partial<Configuration> | null => {
+  const param = new URLSearchParams(window.location.search).get('config');
+  return param ? decodeConfigurationFromUrl(param) : null;
+};
+
 const formatTimestamp = (isoString: string): string => {
   const date = new Date(isoString);
   return date.toLocaleString();
@@ -119,17 +124,25 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // State
   // -------------------------------------------------------------------------
 
-  const [selections, setSelections] = useState<Record<string, string | number | boolean>>(
-    () => initialConfiguration?.selections || getDefaultSelections(product),
+  // A shared link takes precedence over initialConfiguration. Read once, on the first
+  // render, so the widget never flashes the defaults before applying the link.
+  const [startingConfig] = useState<Partial<Configuration> | undefined>(
+    () => readSharedConfiguration() ?? initialConfiguration,
   );
+
+  // Merged over defaults: options missing from an older link or draft keep their default.
+  const [selections, setSelections] = useState<Record<string, string | number | boolean>>(() => ({
+    ...getDefaultSelections(product),
+    ...startingConfig?.selections,
+  }));
 
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>(
-    () => initialConfiguration?.addOns || [],
+    () => startingConfig?.addOns ?? [],
   );
 
-  const [quantity, setQuantity] = useState<number>(() => initialConfiguration?.quantity || 1);
+  const [quantity, setQuantity] = useState<number>(() => startingConfig?.quantity || 1);
 
-  const [configId] = useState<string>(() => initialConfiguration?.id || generateConfigId());
+  const [configId] = useState<string>(() => startingConfig?.id || generateConfigId());
 
   const [isDirty, setIsDirty] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
@@ -145,8 +158,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   const [previewUrl, setPreviewUrl] = useState<string>(product.imageUrl);
 
   const [error, setError] = useState<string | null>(null);
-
-  const [shareUrl, setShareUrl] = useState<string>('');
 
   const containerRef = useRef<HTMLDivElement>(null);
   const colorPickerRef = useRef<HTMLDivElement>(null);
@@ -191,6 +202,14 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   const currentConfig: Configuration = useMemo(
     () => ({ ...pricingConfig, name: draftName || undefined }),
     [pricingConfig, draftName],
+  );
+
+  const shareUrl = useMemo(
+    () =>
+      showShareModal
+        ? `${window.location.origin}${window.location.pathname}?config=${encodeConfigurationToUrl(currentConfig)}`
+        : '',
+    [showShareModal, currentConfig],
   );
 
   const {
@@ -273,28 +292,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       getAllDrafts().then(setDrafts);
     }
   }, [showDraftModal]);
-
-  useEffect(() => {
-    if (showShareModal) {
-      const encoded = encodeConfigurationToUrl(currentConfig);
-      const url = `${window.location.origin}${window.location.pathname}?config=${encoded}`;
-      setShareUrl(url);
-    }
-  }, [showShareModal, currentConfig]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const encodedConfig = params.get('config');
-
-    if (encodedConfig) {
-      const decoded = decodeConfigurationFromUrl(encodedConfig);
-      if (decoded) {
-        if (decoded.selections) setSelections(decoded.selections);
-        if (decoded.addOns) setSelectedAddOns(decoded.addOns);
-        if (decoded.quantity) setQuantity(decoded.quantity);
-      }
-    }
-  }, []);
 
   // -------------------------------------------------------------------------
   // Event Handlers

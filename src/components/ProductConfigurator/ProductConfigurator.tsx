@@ -839,9 +839,16 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
             <img src={previewUrl} alt={`${product.name} preview`} className="preview-image" />
           </div>
 
-          <div className={`price-display ${isPriceLoading ? 'price-loading' : ''}`}>
+          {/* aria-busy holds back announcements while a new price loads, so screen readers
+              announce only the final total, not the stale one that is dimmed meanwhile. */}
+          <div
+            className={`price-display ${isPriceLoading ? 'price-loading' : ''}`}
+            aria-busy={isPriceLoading}
+          >
             <div className="price-label">Total Price</div>
-            <div className="price-value">{formattedTotal}</div>
+            <div className="price-value" aria-live="polite">
+              {formattedTotal}
+            </div>
 
             {renderPriceBreakdown()}
 

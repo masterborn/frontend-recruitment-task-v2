@@ -18,7 +18,7 @@
  * - "Resize handler might have a leak" - Marcus
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import type {
   Product,
   ProductOption,
@@ -45,6 +45,7 @@ import {
   getAppliedDiscountPercentage,
   getNextDiscountTier,
 } from '../../utils/pricing';
+import { Modal } from './Modal';
 import './styles.css';
 
 interface ProductConfiguratorProps {
@@ -163,8 +164,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   const [previewUrl, setPreviewUrl] = useState<string>(product.imageUrl);
 
   const [error, setError] = useState<string | null>(null);
-
-  const lastFocusedElement = useRef<HTMLElement | null>(null);
 
   // -------------------------------------------------------------------------
   // Derived State
@@ -415,27 +414,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       });
   }, [shareUrl]);
 
-  const handleModalClose = useCallback((modalType: 'draft' | 'share') => {
-    if (modalType === 'draft') {
-      setShowDraftModal(false);
-    } else {
-      setShowShareModal(false);
-    }
-
-    if (lastFocusedElement.current) {
-      lastFocusedElement.current.focus();
-    }
-  }, []);
-
-  const handleModalKeyDown = useCallback(
-    (e: React.KeyboardEvent, modalType: 'draft' | 'share') => {
-      if (e.key === 'Escape') {
-        handleModalClose(modalType);
-      }
-    },
-    [handleModalClose],
-  );
-
   const handleDiscardChanges = useCallback(() => {
     setSelections(getDefaultSelections(product));
     setSelectedAddOns([]);
@@ -683,124 +661,92 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     if (!showDraftModal) return null;
 
     return (
-      <div
-        className="modal-overlay"
-        onClick={() => handleModalClose('draft')}
-        onKeyDown={(e) => handleModalKeyDown(e, 'draft')}
-      >
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header">
-            <h3 className="modal-title">Saved Drafts</h3>
-            <button
-              className="modal-close"
-              onClick={() => handleModalClose('draft')}
-              aria-label="Close modal"
-            >
-              ×
-            </button>
-          </div>
-          <div className="modal-body">
-            {drafts.length === 0 ? (
-              <p>No saved drafts yet.</p>
-            ) : (
-              <ul className="draft-list">
-                {drafts.map((draft) => (
-                  <li key={draft.id} className="draft-list-item">
-                    <div>
-                      <div className="draft-item-name">{draft.name}</div>
-                      <div className="draft-item-date">Saved: {formatTimestamp(draft.savedAt)}</div>
-                    </div>
-                    <div>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => handleLoadDraft(draft.id)}
-                        style={{ marginRight: '8px' }}
-                      >
-                        Load
-                      </button>
-                      <button
-                        className="btn btn-danger"
-                        onClick={() => handleDeleteDraft(draft.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+      <Modal title="Saved Drafts" onClose={() => setShowDraftModal(false)}>
+        {drafts.length === 0 ? (
+          <p>No saved drafts yet.</p>
+        ) : (
+          <ul className="draft-list">
+            {drafts.map((draft) => (
+              <li key={draft.id} className="draft-list-item">
+                <div>
+                  <div className="draft-item-name">{draft.name}</div>
+                  <div className="draft-item-date">Saved: {formatTimestamp(draft.savedAt)}</div>
+                </div>
+                <div>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => handleLoadDraft(draft.id)}
+                    style={{ marginRight: '8px' }}
+                  >
+                    Load
+                  </button>
+                  <button className="btn btn-danger" onClick={() => handleDeleteDraft(draft.id)}>
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
 
-            <div
-              style={{
-                marginTop: '24px',
-                paddingTop: '16px',
-                borderTop: '1px solid #eee',
-              }}
-            >
-              <h4>Save Current Configuration</h4>
-              <input
-                type="text"
-                placeholder="Draft name (optional)"
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  marginBottom: '12px',
-                  border: '1px solid #ddd',
-                  borderRadius: '6px',
-                }}
-              />
-              <button className="btn btn-primary btn-block" onClick={handleSaveDraft}>
-                Save Draft
-              </button>
-            </div>
-          </div>
+        <div
+          style={{
+            marginTop: '24px',
+            paddingTop: '16px',
+            borderTop: '1px solid #eee',
+          }}
+        >
+          <h4>Save Current Configuration</h4>
+          <input
+            type="text"
+            placeholder="Draft name (optional)"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '10px 12px',
+              marginBottom: '12px',
+              border: '1px solid #ddd',
+              borderRadius: '6px',
+            }}
+          />
+          <button className="btn btn-primary btn-block" onClick={handleSaveDraft}>
+            Save Draft
+          </button>
         </div>
-      </div>
+      </Modal>
     );
   };
 
   const renderShareModal = () => {
     if (!showShareModal) return null;
 
+    const close = () => setShowShareModal(false);
+
     return (
-      <div
-        className="modal-overlay"
-        onClick={() => handleModalClose('share')}
-        onKeyDown={(e) => handleModalKeyDown(e, 'share')}
-      >
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header">
-            <h3 className="modal-title">Share Configuration</h3>
-            <button
-              className="modal-close"
-              onClick={() => handleModalClose('share')}
-              aria-label="Close modal"
-            >
-              ×
-            </button>
-          </div>
-          <div className="modal-body">
-            <p>Copy this link to share your configuration:</p>
-            <input
-              type="text"
-              className="share-url-input"
-              value={shareUrl}
-              readOnly
-              onClick={(e) => (e.target as HTMLInputElement).select()}
-            />
-          </div>
-          <div className="modal-footer">
-            <button className="btn btn-secondary" onClick={() => handleModalClose('share')}>
+      <Modal
+        title="Share Configuration"
+        onClose={close}
+        footer={
+          <>
+            <button className="btn btn-secondary" onClick={close}>
               Close
             </button>
             <button className="btn btn-primary" onClick={handleCopyShareUrl}>
               Copy Link
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      >
+        <p>Copy this link to share your configuration:</p>
+        <input
+          type="text"
+          className="share-url-input"
+          value={shareUrl}
+          readOnly
+          onClick={(e) => (e.target as HTMLInputElement).select()}
+        />
+      </Modal>
     );
   };
 
@@ -816,22 +762,10 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
           <p className="configurator-description">{product.description}</p>
         </div>
         <div className="configurator-actions">
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              lastFocusedElement.current = document.activeElement as HTMLElement;
-              setShowDraftModal(true);
-            }}
-          >
+          <button className="btn btn-secondary" onClick={() => setShowDraftModal(true)}>
             Drafts
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              lastFocusedElement.current = document.activeElement as HTMLElement;
-              setShowShareModal(true);
-            }}
-          >
+          <button className="btn btn-secondary" onClick={() => setShowShareModal(true)}>
             Share
           </button>
           {isDirty && (

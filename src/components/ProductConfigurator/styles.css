@@ -472,25 +472,23 @@
 }
 
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
 .modal {
+  padding: 0;
+  border: none;
   background: white;
   border-radius: 12px;
-  padding: 24px;
   max-width: 500px;
   width: 90%;
+}
+
+.modal::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* Padding and scrolling live on the wrapper, so any click that targets the <dialog>
+   itself is a click on the backdrop. */
+.modal-content {
+  padding: 24px;
   max-height: 80vh;
   overflow-y: auto;
 }
@@ -621,6 +619,11 @@
 
 /* Missing focus style for color swatches - accessibility issue */
 /* .color-swatch:focus { } */
+
+/* The dialog container only receives focus programmatically when it opens. */
+.modal:focus {
+  outline: none;
+}
 
 /* Draft List in Modal */
 .draft-list {

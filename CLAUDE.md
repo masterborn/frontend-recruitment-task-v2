@@ -19,7 +19,7 @@ Role: work as a senior frontend engineer — production code, not a prototype.
 
 ## Rules (mandatory for every change)
 
-1. **Fix the root cause with the smallest clean change.** No drive-by refactors. Don't split the monolithic `ProductConfigurator.tsx` — it is a known, accepted decision (`CONTEXT.md`).
+1. **Fix the root cause with the smallest clean change.** No drive-by refactors. No large-scale refactor of the monolithic `ProductConfigurator.tsx` — it is a known, accepted decision (`CONTEXT.md`). Extracting a small reusable primitive (e.g. `Modal`) is fine when it removes duplication or isolates non-trivial logic.
 2. **Pricing must be correct and never stale.** Async effects guard against out-of-order responses (cleanup flag / request id) and clean up listeners, timers and observers. Never let the UI show or submit a price that doesn't match the current configuration.
 3. **Never mutate React state in place** (`splice`, `push`, direct assignment) — always produce new values. Derive values instead of syncing them through effects where possible.
 4. **Accessibility (WCAG 2.1 AA) is a requirement, not an add-on** — it is part of the TechStyle contract. Semantic HTML, every interactive element operable by keyboard with a visible `:focus-visible` style, labelled form controls, `aria-live` / `role="status"` for async updates (price, errors), focus moved into modals and restored to the trigger on close. Prefer native elements (`<button>`, `<input type="radio">`, `<select>`) over `div` + `role`; follow WAI-ARIA APG patterns (e.g. radio group with arrow keys).

@@ -13,10 +13,22 @@ import type {
 import { calculatePriceBreakdown } from '../utils/pricing';
 
 // Simulate network latency - varies to mimic real conditions
-const randomDelay = (min: number, max: number): Promise<void> => {
-  const delay = Math.floor(Math.random() * (max - min + 1)) + min;
-  return new Promise((resolve) => setTimeout(resolve, delay));
-};
+const randomDelay = (min: number, max: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(signal.reason);
+    }
+
+    const id = setTimeout(resolve, Math.floor(Math.random() * (max - min + 1)) + min);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(id);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
 
 // Track request IDs for debugging (and to create the race condition bug)
 let requestCounter = 0;
@@ -28,12 +40,13 @@ let requestCounter = 0;
 export async function calculatePrice(
   config: Configuration,
   product: Product,
+  signal?: AbortSignal,
 ): Promise<PriceResponse> {
   const requestId = ++requestCounter;
 
   // Simulate variable network latency (this is intentional for the race condition bug)
   // Sometimes fast, sometimes slow - creates out-of-order responses
-  await randomDelay(150, 800);
+  await randomDelay(150, 800, signal);
 
   const breakdown = calculatePriceBreakdown(config, product);
 
@@ -119,13 +132,16 @@ export async function generatePreview(
 ): Promise<PreviewResponse> {
   await randomDelay(100, 300);
 
-  // In a real implementation, this would composite images based on selections
-  // For now, just return the base product image with a cache-busting param
-  const timestamp = Date.now();
+  // In a real implementation this would composite images based on selections, with a
+  // URL that is stable per configuration so the browser can cache it. No cache-buster:
+  // a unique URL per call re-downloads and keeps a new image on every option change.
+  // Set the param through URL: the base image URL may already have a query string.
+  const imageUrl = new URL(product.imageUrl, window.location.href);
+  imageUrl.searchParams.set('config', config.id);
 
   return {
-    imageUrl: `${product.imageUrl}?config=${config.id}&t=${timestamp}`,
-    generatedAt: timestamp,
+    imageUrl: imageUrl.toString(),
+    generatedAt: Date.now(),
   };
 }
 
@@ -210,7 +226,9 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 /**
- * Encode configuration to URL-safe string
+ * Encode configuration as a value for the `config` query param.
+ * Percent-encoded JSON handles any Unicode (diacritics, emoji) — `btoa` throws on
+ * characters outside Latin-1, and its `+` output is read back as a space in a query string.
  */
 export function encodeConfigurationToUrl(config: Configuration): string {
   const data = JSON.stringify({
@@ -220,15 +238,24 @@ export function encodeConfigurationToUrl(config: Configuration): string {
     n: config.name,
   });
 
-  return btoa(data);
+  return encodeURIComponent(data);
 }
 
 /**
- * Decode configuration from URL string
+ * Parse a `config` query param value. Links created before the switch to JSON are
+ * base64; base64 never contains spaces, so any space is a `+` the query string mangled.
  */
-export function decodeConfigurationFromUrl(encoded: string): Partial<Configuration> | null {
+const parseSharePayload = (param: string) =>
+  JSON.parse(param.startsWith('{') ? param : atob(param.replaceAll(' ', '+')));
+
+/**
+ * Decode configuration from the `config` query param value, as returned by
+ * `URLSearchParams.get()` — already percent-decoded, so don't decode it again
+ * (a literal `%` in the name would throw).
+ */
+export function decodeConfigurationFromUrl(param: string): Partial<Configuration> | null {
   try {
-    const data = JSON.parse(atob(encoded));
+    const data = parseSharePayload(param);
     return {
       selections: data.s || {},
       addOns: data.a || [],

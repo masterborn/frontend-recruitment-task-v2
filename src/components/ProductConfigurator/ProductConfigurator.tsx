@@ -11,14 +11,9 @@
  * - Share URL generation
  *
  * Author: Marcus (no longer with company)
- * Last updated: 2 weeks ago
- *
- * Known issues:
- * - "Some timing stuff with prices, meant to fix" - Marcus
- * - "Resize handler might have a leak" - Marcus
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import type {
   Product,
   ProductOption,
@@ -45,6 +40,8 @@ import {
   getAppliedDiscountPercentage,
   getNextDiscountTier,
 } from '../../utils/pricing';
+import { getErrorMessage } from '../../utils/errorMessages';
+import { Modal } from './Modal';
 import './styles.css';
 
 interface ProductConfiguratorProps {
@@ -90,18 +87,28 @@ const isAddOnAvailable = (
   return dependencyValue === addOn.dependsOn.requiredValue;
 };
 
+/**
+ * Drops unknown add-ons and add-ons whose dependency isn't met. Drafts and share links
+ * are restored as-is and may predate a product catalog change.
+ */
+const sanitizeAddOns = (
+  addOnIds: string[],
+  product: Product,
+  selections: Record<string, string | number | boolean>,
+): string[] =>
+  addOnIds.filter((id) => {
+    const addOn = product.addOns.find((a) => a.id === id);
+    return addOn !== undefined && isAddOnAvailable(addOn, selections);
+  });
+
+const readSharedConfiguration = (): Partial<Configuration> | null => {
+  const param = new URLSearchParams(window.location.search).get('config');
+  return param ? decodeConfigurationFromUrl(param) : null;
+};
+
 const formatTimestamp = (isoString: string): string => {
   const date = new Date(isoString);
   return date.toLocaleString();
-};
-
-const calculateColorColumns = (
-  containerWidth: number,
-  swatchSize: number = 36,
-  gap: number = 8,
-): number => {
-  const columns = Math.floor((containerWidth + gap) / (swatchSize + gap));
-  return Math.max(1, columns);
 };
 
 // ============================================================================
@@ -119,17 +126,25 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // State
   // -------------------------------------------------------------------------
 
-  const [selections, setSelections] = useState<Record<string, string | number | boolean>>(
-    () => initialConfiguration?.selections || getDefaultSelections(product),
+  // A shared link takes precedence over initialConfiguration. Read once, on the first
+  // render, so the widget never flashes the defaults before applying the link.
+  const [startingConfig] = useState<Partial<Configuration> | undefined>(
+    () => readSharedConfiguration() ?? initialConfiguration,
   );
 
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>(
-    () => initialConfiguration?.addOns || [],
+  // Merged over defaults: options missing from an older link or draft keep their default.
+  const [selections, setSelections] = useState<Record<string, string | number | boolean>>(() => ({
+    ...getDefaultSelections(product),
+    ...startingConfig?.selections,
+  }));
+
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>(() =>
+    sanitizeAddOns(startingConfig?.addOns ?? [], product, selections),
   );
 
-  const [quantity, setQuantity] = useState<number>(() => initialConfiguration?.quantity || 1);
+  const [quantity, setQuantity] = useState<number>(() => startingConfig?.quantity || 1);
 
-  const [configId] = useState<string>(() => initialConfiguration?.id || generateConfigId());
+  const [configId] = useState<string>(() => startingConfig?.id || generateConfigId());
 
   const [isDirty, setIsDirty] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
@@ -146,17 +161,30 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
 
   const [error, setError] = useState<string | null>(null);
 
-  const [shareUrl, setShareUrl] = useState<string>('');
-
-  const containerRef = useRef<HTMLDivElement>(null);
-  const colorPickerRef = useRef<HTMLDivElement>(null);
-  const lastFocusedElement = useRef<HTMLElement | null>(null);
-
   // -------------------------------------------------------------------------
   // Derived State
   // -------------------------------------------------------------------------
 
-  const currentConfig: Configuration = useMemo(
+  const addOnsById = useMemo(
+    () => new Map(product.addOns.map((addOn) => [addOn.id, addOn])),
+    [product.addOns],
+  );
+
+  // Look up in all add-ons, not only available ones: drafts and share links can
+  // restore an add-on whose dependency is no longer met.
+  const addOnsPrice = useMemo(
+    () =>
+      selectedAddOns
+        .map((id) => addOnsById.get(id))
+        .filter((addOn): addOn is AddOn => Boolean(addOn))
+        .map((addOn) => formatPrice(addOn.price, product.currency))
+        .join(' + '),
+    [selectedAddOns, addOnsById, product.currency],
+  );
+
+  // The configuration without the draft name. Price, preview and validation depend on
+  // this, so typing a name doesn't re-run any of them.
+  const optionsConfig: Configuration = useMemo(
     () => ({
       id: configId,
       productId: product.id,
@@ -165,9 +193,21 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       quantity,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      name: draftName || undefined,
     }),
-    [configId, product.id, selections, selectedAddOns, quantity, draftName],
+    [configId, product.id, selections, selectedAddOns, quantity],
+  );
+
+  const currentConfig: Configuration = useMemo(
+    () => ({ ...optionsConfig, name: draftName || undefined }),
+    [optionsConfig, draftName],
+  );
+
+  const shareUrl = useMemo(
+    () =>
+      showShareModal
+        ? `${window.location.origin}${window.location.pathname}?config=${encodeConfigurationToUrl(currentConfig)}`
+        : '',
+    [showShareModal, currentConfig],
   );
 
   const {
@@ -175,44 +215,21 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     formattedTotal,
     isLoading: isPriceLoading,
     error: priceError,
-  } = usePriceCalculation(currentConfig, product);
+  } = usePriceCalculation(optionsConfig, product);
 
   const appliedDiscount = getAppliedDiscountPercentage(quantity);
   const nextTier = getNextDiscountTier(quantity);
-
-  const availableAddOns = useMemo(() => {
-    const map = new Map<string, AddOn>();
-    for (const addOn of product.addOns) {
-      if (isAddOnAvailable(addOn, selections)) {
-        map.set(addOn.id, addOn);
-      }
-    }
-    return map;
-  }, [product.addOns, selections]);
 
   // -------------------------------------------------------------------------
   // Effects
   // -------------------------------------------------------------------------
 
   useEffect(() => {
-    const handleResize = () => {
-      if (colorPickerRef.current) {
-        const width = colorPickerRef.current.offsetWidth;
-        const cols = calculateColorColumns(width);
-        colorPickerRef.current.style.setProperty('--color-columns', cols.toString());
-      }
-    };
-
-    window.addEventListener('resize', handleResize);
-    handleResize();
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
 
     const validate = async () => {
       try {
-        const result = await validateConfiguration(currentConfig, product);
+        const result = await validateConfiguration(optionsConfig, product);
         if (!cancelled) {
           setValidation(result);
           setIsValid(true);
@@ -225,14 +242,14 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentConfig, product]);
+  }, [optionsConfig, product]);
 
   useEffect(() => {
     let cancelled = false;
 
     const updatePreview = async () => {
       try {
-        const preview = await generatePreview(currentConfig, product);
+        const preview = await generatePreview(optionsConfig, product);
         if (!cancelled) {
           setPreviewUrl(preview.imageUrl);
         }
@@ -246,7 +263,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentConfig, product]);
+  }, [optionsConfig, product]);
 
   useEffect(() => {
     if (onConfigurationChange) {
@@ -261,28 +278,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     }
   }, [showDraftModal]);
 
-  useEffect(() => {
-    if (showShareModal) {
-      const encoded = encodeConfigurationToUrl(currentConfig);
-      const url = `${window.location.origin}${window.location.pathname}?config=${encoded}`;
-      setShareUrl(url);
-    }
-  }, [showShareModal, currentConfig]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const encodedConfig = params.get('config');
-
-    if (encodedConfig) {
-      const decoded = decodeConfigurationFromUrl(encodedConfig);
-      if (decoded) {
-        if (decoded.selections) setSelections(decoded.selections);
-        if (decoded.addOns) setSelectedAddOns(decoded.addOns);
-        if (decoded.quantity) setQuantity(decoded.quantity);
-      }
-    }
-  }, []);
-
   // -------------------------------------------------------------------------
   // Event Handlers
   // -------------------------------------------------------------------------
@@ -294,24 +289,23 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
         [optionId]: value,
       }));
 
-      const option = product.options.find((o) => o.id === optionId);
       // Clean up any dependent add-ons whose requirement is no longer met.
-      // Toggles are handled in handleAddOnToggle, so we only need to do this for select options.
-      if (option && option.type === 'select') {
-        const dependentAddOns = product.addOns.filter((a) => a.dependsOn?.optionId === optionId);
+      const invalidAddons = new Set(
+        product.addOns
+          .filter(
+            (addOn) =>
+              addOn.dependsOn?.optionId === optionId && addOn.dependsOn.requiredValue !== value,
+          )
+          .map((addOn) => addOn.id),
+      );
 
-        for (const addOn of dependentAddOns) {
-          if (addOn.dependsOn && value !== addOn.dependsOn.requiredValue) {
-            const index = selectedAddOns.indexOf(addOn.id);
-            if (index > -1) {
-              selectedAddOns.splice(index, 1);
-              setSelectedAddOns(selectedAddOns);
-            }
-          }
-        }
+      if (!invalidAddons.size) {
+        return;
       }
+
+      setSelectedAddOns((prev) => prev.filter((addOnId) => !invalidAddons.has(addOnId)));
     },
-    [product.options, product.addOns, selectedAddOns],
+    [product],
   );
 
   const handleAddOnToggle = useCallback(
@@ -360,20 +354,25 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     }
   }, [currentConfig, draftName]);
 
-  const handleLoadDraft = useCallback(async (draftId: string) => {
-    try {
-      const draft = await loadDraft(draftId);
-      if (draft) {
-        setSelections(draft.configuration.selections);
-        setSelectedAddOns(draft.configuration.addOns);
-        setQuantity(draft.configuration.quantity);
-        setShowDraftModal(false);
-        setIsDirty(false);
+  const handleLoadDraft = useCallback(
+    async (draftId: string) => {
+      try {
+        const draft = await loadDraft(draftId);
+        if (draft) {
+          setSelections(draft.configuration.selections);
+          setSelectedAddOns(
+            sanitizeAddOns(draft.configuration.addOns, product, draft.configuration.selections),
+          );
+          setQuantity(draft.configuration.quantity);
+          setShowDraftModal(false);
+          setIsDirty(false);
+        }
+      } catch {
+        setError(ERROR_CODES.UNKNOWN);
       }
-    } catch {
-      setError(ERROR_CODES.UNKNOWN);
-    }
-  }, []);
+    },
+    [product],
+  );
 
   const handleDeleteDraft = useCallback(async (draftId: string) => {
     try {
@@ -396,10 +395,11 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   }, [validation, price, currentConfig, onAddToCart]);
 
   const handleQuickAdd = useCallback(() => {
-    if (price && onAddToCart) {
+    // While a new price is loading, `price` still belongs to the previous configuration.
+    if (price && !isPriceLoading && onAddToCart) {
       onAddToCart(currentConfig, price);
     }
-  }, [price, currentConfig, onAddToCart]);
+  }, [price, isPriceLoading, currentConfig, onAddToCart]);
 
   const handleCopyShareUrl = useCallback(() => {
     navigator.clipboard
@@ -409,27 +409,6 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
         setError(ERROR_CODES.UNKNOWN);
       });
   }, [shareUrl]);
-
-  const handleModalClose = useCallback((modalType: 'draft' | 'share') => {
-    if (modalType === 'draft') {
-      setShowDraftModal(false);
-    } else {
-      setShowShareModal(false);
-    }
-
-    if (lastFocusedElement.current) {
-      lastFocusedElement.current.focus();
-    }
-  }, []);
-
-  const handleModalKeyDown = useCallback(
-    (e: React.KeyboardEvent, modalType: 'draft' | 'share') => {
-      if (e.key === 'Escape') {
-        handleModalClose(modalType);
-      }
-    },
-    [handleModalClose],
-  );
 
   const handleDiscardChanges = useCallback(() => {
     setSelections(getDefaultSelections(product));
@@ -473,31 +452,40 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   const renderColorOption = (option: ProductOption) => {
     const currentValue = selections[option.id] as string;
 
+    // Native radios give the APG radio-group behaviour for free: one Tab stop,
+    // arrow keys move the selection, and screen readers announce "n of m".
     return (
-      <div className="option-group" key={option.id}>
-        <label className="option-label">
+      <fieldset className="option-group option-fieldset" key={option.id}>
+        <legend className="option-label">
           {option.name}
           {option.required && <span className="required">*</span>}
-        </label>
-        <div
-          className="color-picker"
-          ref={colorPickerRef}
-          role="radiogroup"
-          aria-label={option.name}
-        >
-          {option.choices?.map((choice, index) => (
-            <div
-              key={index}
-              className={`color-swatch ${currentValue === choice.value ? 'selected' : ''}`}
-              style={{ backgroundColor: choice.colorHex }}
-              onClick={() => !readOnly && handleOptionChange(option.id, choice.value)}
-              title={choice.label}
-              role="radio"
-              aria-checked={currentValue === choice.value}
-            />
+        </legend>
+        <div className="color-picker">
+          {option.choices?.map((choice) => (
+            <label key={choice.id} className="color-swatch-label" title={choice.label}>
+              <input
+                type="radio"
+                className="visually-hidden"
+                name={`option-${option.id}`}
+                value={choice.value}
+                checked={currentValue === choice.value}
+                onChange={() => handleOptionChange(option.id, choice.value)}
+                disabled={readOnly || !choice.available}
+              />
+              <span
+                className="color-swatch"
+                style={{ backgroundColor: choice.colorHex }}
+                aria-hidden="true"
+              />
+              <span className="visually-hidden">
+                {choice.label}
+                {choice.priceModifier !== 0 &&
+                  ` (${choice.priceModifier > 0 ? '+' : ''}${formatPrice(choice.priceModifier, product.currency)})`}
+              </span>
+            </label>
           ))}
         </div>
-      </div>
+      </fieldset>
     );
   };
 
@@ -552,20 +540,20 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     return (
       <div className="option-group" key={option.id}>
         <div className="toggle-control">
-          <div
+          {/* A <button> handles Enter/Space and focus natively; it previously had no
+              accessible name and ignored readOnly on keyboard input. */}
+          <button
+            type="button"
             className={`toggle-switch ${currentValue ? 'active' : ''}`}
-            onClick={() => !readOnly && handleOptionChange(option.id, !currentValue)}
+            onClick={() => handleOptionChange(option.id, !currentValue)}
             role="switch"
-            aria-checked={currentValue}
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleOptionChange(option.id, !currentValue);
-              }
-            }}
+            aria-checked={Boolean(currentValue)}
+            aria-labelledby={`option-${option.id}-label`}
+            disabled={readOnly}
           />
-          <span className="toggle-label">{option.name}</span>
+          <span className="toggle-label" id={`option-${option.id}-label`}>
+            {option.name}
+          </span>
         </div>
       </div>
     );
@@ -597,30 +585,39 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     const isSelected = selectedAddOns.includes(addOn.id);
     const isAvailable = isAddOnAvailable(addOn, selections);
 
+    const idPrefix = `addon-${addOn.id}`;
+
+    // The whole row is a <label>, so clicking anywhere toggles the checkbox natively
+    // and the checkbox gets an accessible name (it had none before).
     return (
-      <div
-        key={addOn.name}
+      <label
+        key={addOn.id}
         className={`addon-item ${isSelected ? 'selected' : ''} ${!isAvailable ? 'disabled' : ''}`}
-        onClick={() => !readOnly && isAvailable && handleAddOnToggle(addOn.id)}
       >
         <input
           type="checkbox"
           className="addon-checkbox"
           checked={isSelected}
-          onChange={() => {}}
+          onChange={() => handleAddOnToggle(addOn.id)}
           disabled={readOnly || !isAvailable}
+          aria-labelledby={`${idPrefix}-name ${idPrefix}-price`}
+          aria-describedby={`${idPrefix}-description`}
         />
         <div className="addon-info">
-          <div className="addon-name">{addOn.name}</div>
-          <div className="addon-description">
+          <div className="addon-name" id={`${idPrefix}-name`}>
+            {addOn.name}
+          </div>
+          <div className="addon-description" id={`${idPrefix}-description`}>
             {addOn.description}
             {!isAvailable && addOn.dependsOn && (
               <span style={{ color: '#e74c3c' }}> (Requires {addOn.dependsOn.optionId})</span>
             )}
           </div>
         </div>
-        <div className="addon-price">+{formatPrice(addOn.price, product.currency)}</div>
-      </div>
+        <div className="addon-price" id={`${idPrefix}-price`}>
+          +{formatPrice(addOn.price, product.currency)}
+        </div>
+      </label>
     );
   };
 
@@ -683,124 +680,94 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
     if (!showDraftModal) return null;
 
     return (
-      <div
-        className="modal-overlay"
-        onClick={() => handleModalClose('draft')}
-        onKeyDown={(e) => handleModalKeyDown(e, 'draft')}
-      >
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header">
-            <h3 className="modal-title">Saved Drafts</h3>
-            <button
-              className="modal-close"
-              onClick={() => handleModalClose('draft')}
-              aria-label="Close modal"
-            >
-              ×
-            </button>
-          </div>
-          <div className="modal-body">
-            {drafts.length === 0 ? (
-              <p>No saved drafts yet.</p>
-            ) : (
-              <ul className="draft-list">
-                {drafts.map((draft) => (
-                  <li key={draft.id} className="draft-list-item">
-                    <div>
-                      <div className="draft-item-name">{draft.name}</div>
-                      <div className="draft-item-date">Saved: {formatTimestamp(draft.savedAt)}</div>
-                    </div>
-                    <div>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => handleLoadDraft(draft.id)}
-                        style={{ marginRight: '8px' }}
-                      >
-                        Load
-                      </button>
-                      <button
-                        className="btn btn-danger"
-                        onClick={() => handleDeleteDraft(draft.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+      <Modal title="Saved Drafts" onClose={() => setShowDraftModal(false)}>
+        {drafts.length === 0 ? (
+          <p>No saved drafts yet.</p>
+        ) : (
+          <ul className="draft-list">
+            {drafts.map((draft) => (
+              <li key={draft.id} className="draft-list-item">
+                <div>
+                  <div className="draft-item-name">{draft.name}</div>
+                  <div className="draft-item-date">Saved: {formatTimestamp(draft.savedAt)}</div>
+                </div>
+                <div>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => handleLoadDraft(draft.id)}
+                    style={{ marginRight: '8px' }}
+                  >
+                    Load
+                  </button>
+                  <button className="btn btn-danger" onClick={() => handleDeleteDraft(draft.id)}>
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
 
-            <div
-              style={{
-                marginTop: '24px',
-                paddingTop: '16px',
-                borderTop: '1px solid #eee',
-              }}
-            >
-              <h4>Save Current Configuration</h4>
-              <input
-                type="text"
-                placeholder="Draft name (optional)"
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  marginBottom: '12px',
-                  border: '1px solid #ddd',
-                  borderRadius: '6px',
-                }}
-              />
-              <button className="btn btn-primary btn-block" onClick={handleSaveDraft}>
-                Save Draft
-              </button>
-            </div>
-          </div>
+        <div
+          style={{
+            marginTop: '24px',
+            paddingTop: '16px',
+            borderTop: '1px solid #eee',
+          }}
+        >
+          <h4>Save Current Configuration</h4>
+          <input
+            type="text"
+            placeholder="Draft name (optional)"
+            aria-label="Draft name (optional)"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '10px 12px',
+              marginBottom: '12px',
+              border: '1px solid #ddd',
+              borderRadius: '6px',
+            }}
+          />
+          <button className="btn btn-primary btn-block" onClick={handleSaveDraft}>
+            Save Draft
+          </button>
         </div>
-      </div>
+      </Modal>
     );
   };
 
   const renderShareModal = () => {
     if (!showShareModal) return null;
 
+    const close = () => setShowShareModal(false);
+
     return (
-      <div
-        className="modal-overlay"
-        onClick={() => handleModalClose('share')}
-        onKeyDown={(e) => handleModalKeyDown(e, 'share')}
-      >
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header">
-            <h3 className="modal-title">Share Configuration</h3>
-            <button
-              className="modal-close"
-              onClick={() => handleModalClose('share')}
-              aria-label="Close modal"
-            >
-              ×
-            </button>
-          </div>
-          <div className="modal-body">
-            <p>Copy this link to share your configuration:</p>
-            <input
-              type="text"
-              className="share-url-input"
-              value={shareUrl}
-              readOnly
-              onClick={(e) => (e.target as HTMLInputElement).select()}
-            />
-          </div>
-          <div className="modal-footer">
-            <button className="btn btn-secondary" onClick={() => handleModalClose('share')}>
+      <Modal
+        title="Share Configuration"
+        onClose={close}
+        footer={
+          <>
+            <button className="btn btn-secondary" onClick={close}>
               Close
             </button>
             <button className="btn btn-primary" onClick={handleCopyShareUrl}>
               Copy Link
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      >
+        <p>Copy this link to share your configuration:</p>
+        <input
+          type="text"
+          className="share-url-input"
+          aria-label="Share link"
+          value={shareUrl}
+          readOnly
+          onClick={(e) => (e.target as HTMLInputElement).select()}
+        />
+      </Modal>
     );
   };
 
@@ -809,29 +776,17 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
   // -------------------------------------------------------------------------
 
   return (
-    <div className="configurator" ref={containerRef}>
+    <div className="configurator">
       <div className="configurator-header">
         <div>
           <h1 className="configurator-title">{product.name}</h1>
           <p className="configurator-description">{product.description}</p>
         </div>
         <div className="configurator-actions">
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              lastFocusedElement.current = document.activeElement as HTMLElement;
-              setShowDraftModal(true);
-            }}
-          >
+          <button className="btn btn-secondary" onClick={() => setShowDraftModal(true)}>
             Drafts
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              lastFocusedElement.current = document.activeElement as HTMLElement;
-              setShowShareModal(true);
-            }}
-          >
+          <button className="btn btn-secondary" onClick={() => setShowShareModal(true)}>
             Share
           </button>
           {isDirty && (
@@ -843,9 +798,19 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
       </div>
 
       {(error || priceError) && (
-        <div className="error-message">
-          <div>Something went wrong. Please try again.</div>
-          <div className="error-code">Error: {error || priceError}</div>
+        <div className="error-message" role="alert">
+          <p className="error-text">{getErrorMessage((error || priceError)!)}</p>
+          {/* Price errors clear themselves on the next price update; others need dismissing. */}
+          {error && (
+            <button
+              type="button"
+              className="error-dismiss"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
 
@@ -874,9 +839,16 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
             <img src={previewUrl} alt={`${product.name} preview`} className="preview-image" />
           </div>
 
-          <div className={`price-display ${isPriceLoading ? 'price-loading' : ''}`}>
+          {/* aria-busy holds back announcements while a new price loads, so screen readers
+              announce only the final total, not the stale one that is dimmed meanwhile. */}
+          <div
+            className={`price-display ${isPriceLoading ? 'price-loading' : ''}`}
+            aria-busy={isPriceLoading}
+          >
             <div className="price-label">Total Price</div>
-            <div className="price-value">{formattedTotal}</div>
+            <div className="price-value" aria-live="polite">
+              {formattedTotal}
+            </div>
 
             {renderPriceBreakdown()}
 
@@ -888,7 +860,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
               <button
                 className="quick-add-btn"
                 onClick={handleQuickAdd}
-                disabled={readOnly || !validation?.valid}
+                disabled={readOnly || !validation?.valid || isPriceLoading}
               >
                 ⚡ Quick Add to Cart
               </button>
@@ -930,14 +902,7 @@ export const ProductConfigurator: React.FC<ProductConfiguratorProps> = ({
             {selectedAddOns.length > 0 && (
               <div className="config-summary-item">
                 <span>Add-ons ({selectedAddOns.length}):</span>
-                <span>
-                  {selectedAddOns
-                    .map((id) => {
-                      const addOn = availableAddOns.get(id)!;
-                      return formatPrice(addOn.price, product.currency);
-                    })
-                    .join(' + ')}
-                </span>
+                <span>{addOnsPrice}</span>
               </div>
             )}
           </div>
